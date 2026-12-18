@@ -451,20 +451,20 @@
 				},
 				Input73 = InstanceInput {
 					SourceOp = "Ctrl",
+					Source = "TcManual",
+					Page = "REC y Batería",
+				},
+				Input74 = InstanceInput {
+					SourceOp = "Ctrl",
 					Source = "TcFps",
 					Page = "REC y Batería",
 					Default = 2,
 				},
-				Input74 = InstanceInput {
+				Input75 = InstanceInput {
 					SourceOp = "Ctrl",
 					Source = "TcOffset",
 					Page = "REC y Batería",
 					Default = 0,
-				},
-				Input75 = InstanceInput {
-					SourceOp = "Ctrl",
-					Source = "TcManual",
-					Page = "REC y Batería",
 				},
 				Input76 = InstanceInput {
 					SourceOp = "Ctrl",
@@ -677,7 +677,7 @@
 						TopLeftGreen = Input { Value = 0.0, },
 						TopLeftBlue = Input { Value = 0.0, },
 						TopLeftAlpha = Input { Value = 1.0, },
-						TcManual = Input { Value = "00:00:02:09", },
+						TcManual = Input { Value = "00:00:00:00", },
 					},
 					ViewInfo = OperatorInfo { Pos = { 0, -198 } },
 					UserControls = ordered() {
@@ -1200,14 +1200,17 @@
 							INP_Default = 0,
 							INP_Integer = true,
 							INP_MinScale = 0,
-							INP_MaxScale = 1,
+							INP_MaxScale = 2,
 							CC_LabelPosition = "Horizontal",
 							ICS_ControlPage = "REC y Batería",
 							{
-								CCS_AddString = "Automático (corre con el clip)",
+								CCS_AddString = "Corre desde el timecode inicial",
 							},
 							{
-								CCS_AddString = "Manual (texto fijo)",
+								CCS_AddString = "Corre desde 00:00:00:00",
+							},
+							{
+								CCS_AddString = "Fijo (no corre)",
 							},
 						},
 						TcFps = {
@@ -1248,8 +1251,15 @@
 								CCS_AddString = "60",
 							},
 						},
+						TcManual = {
+							LINKS_Name = "Timecode inicial (HH:MM:SS:FF)",
+							LINKID_DataType = "Text",
+							INPID_InputControl = "TextEditControl",
+							TEC_Lines = 1,
+							ICS_ControlPage = "REC y Batería",
+						},
 						TcOffset = {
-							LINKS_Name = "Timecode inicial (frames)",
+							LINKS_Name = "Ajuste fino (frames)",
 							LINKID_DataType = "Number",
 							INPID_InputControl = "SliderControl",
 							INP_Default = 0,
@@ -1258,13 +1268,6 @@
 							INP_Integer = true,
 							ICS_ControlPage = "REC y Batería",
 							INP_MinAllowed = 0,
-						},
-						TcManual = {
-							LINKS_Name = "Timecode manual",
-							LINKID_DataType = "Text",
-							INPID_InputControl = "TextEditControl",
-							TEC_Lines = 1,
-							ICS_ControlPage = "REC y Batería",
 						},
 						HdrBatt = {
 							LINKS_Name = "BATERÍA",
@@ -2328,7 +2331,7 @@
 					CtrlWZoom = false,
 					Inputs = {
 						UseFrameFormatSettings = Input { Value = 1, },
-						StyledText = Input { Value = "00:00:00:00", Expression = ":local fpsT = {24, 24, 25, 30, 30, 48, 50, 60, 60}\nlocal fps = fpsT[(Ctrl.TcFps or 2) + 1] or 25\nif Ctrl.TcMode == 1 then\n  local v = Ctrl.TcManual\n  if type(v) ~= \"string\" then\n    local ok, r = pcall(function() return v.Value end)\n    if ok and type(r) == \"string\" then v = r else v = tostring(v) end\n  end\n  return Text(v or \"\")\nend\nlocal f = math.floor(time + Ctrl.TcOffset + 0.5)\nif f < 0 then f = 0 end\nlocal ff = f % fps\nlocal s = math.floor(f / fps)\nreturn Text(string.format(\"%02d:%02d:%02d:%02d\", math.floor(s / 3600), math.floor(s / 60) % 60, s % 60, ff))", },
+						StyledText = Input { Value = "00:00:00:00", Expression = ":local fpsT = {24, 24, 25, 30, 30, 48, 50, 60, 60}\nlocal fps = fpsT[(Ctrl.TcFps or 2) + 1] or 25\nlocal v = Ctrl.TcManual\nif type(v) ~= \"string\" then\n  local ok, r = pcall(function() return v.Value end)\n  if ok and type(r) == \"string\" then v = r else v = \"\" end\nend\nlocal mode = Ctrl.TcMode\nif mode == 2 then return Text(v) end\nlocal start = 0\nif mode == 0 then\n  local n = {}\n  for d in string.gmatch(v, \"%d+\") do n[#n + 1] = tonumber(d) end\n  while #n < 4 do table.insert(n, 1, 0) end\n  local k = #n\n  start = ((n[k-3] * 60 + n[k-2]) * 60 + n[k-1]) * fps + n[k]\nend\nlocal f = math.floor(time + start + Ctrl.TcOffset + 0.5)\nif f < 0 then f = 0 end\nlocal ff = f % fps\nlocal s = math.floor(f / fps)\nreturn Text(string.format(\"%02d:%02d:%02d:%02d\", math.floor(s / 3600) % 24, math.floor(s / 60) % 60, s % 60, ff))", },
 						Font = Input { Value = "Open Sans", Expression = "TxtLensV.Font", },
 						Style = Input { Value = "Regular", Expression = "TxtLensV.Style", },
 						Size = Input { Value = 0.02, Expression = "Calc.VS", },

@@ -332,11 +332,12 @@ def build():
     uc_slider(ctrl, "BlinkRate", "Velocidad de parpadeo (Hz)", 1.0, 0.2, 4.0, P_REC, min_allowed=0.05)
     uc_label(ctrl, "HdrTc", "TIMECODE", P_REC)
     uc_check(ctrl, "ShowTc", "Mostrar timecode", 1, P_REC)
-    uc_combo(ctrl, "TcMode", "Modo de timecode", ["Automático (corre con el clip)", "Manual (texto fijo)"], 0, P_REC)
+    uc_combo(ctrl, "TcMode", "Modo de timecode",
+             ["Corre desde el timecode inicial", "Corre desde 00:00:00:00", "Fijo (no corre)"], 0, P_REC)
     uc_combo(ctrl, "TcFps", "FPS del timecode",
              ["23.976", "24", "25", "29.97", "30", "48", "50", "59.94", "60"], 2, P_REC)
-    uc_slider(ctrl, "TcOffset", "Timecode inicial (frames)", 0, 0, 1000, P_REC, integer=True, min_allowed=0)
-    uc_text(ctrl, "TcManual", "Timecode manual", "00:00:02:09", P_REC)
+    uc_text(ctrl, "TcManual", "Timecode inicial (HH:MM:SS:FF)", "00:00:00:00", P_REC)
+    uc_slider(ctrl, "TcOffset", "Ajuste fino (frames)", 0, 0, 1000, P_REC, integer=True, min_allowed=0)
     uc_label(ctrl, "HdrBatt", "BATERÍA", P_REC)
     uc_check(ctrl, "ShowBatt", "Mostrar batería", 1, P_REC)
     uc_slider(ctrl, "BattLevel", "Nivel de batería (%)", 23, 0, 100, P_REC, integer=True, min_allowed=0, max_allowed=100)
@@ -566,19 +567,26 @@ def build():
     # Grupo REC (segunda fila, centro): [punto] REC  00:00:00:00
     tc_expr = (":local fpsT = {24, 24, 25, 30, 30, 48, 50, 60, 60}\n"
                "local fps = fpsT[(Ctrl.TcFps or 2) + 1] or 25\n"
-               "if Ctrl.TcMode == 1 then\n"
-               "  local v = Ctrl.TcManual\n"
-               "  if type(v) ~= \"string\" then\n"
-               "    local ok, r = pcall(function() return v.Value end)\n"
-               "    if ok and type(r) == \"string\" then v = r else v = tostring(v) end\n"
-               "  end\n"
-               "  return Text(v or \"\")\n"
+               "local v = Ctrl.TcManual\n"
+               "if type(v) ~= \"string\" then\n"
+               "  local ok, r = pcall(function() return v.Value end)\n"
+               "  if ok and type(r) == \"string\" then v = r else v = \"\" end\n"
                "end\n"
-               "local f = math.floor(time + Ctrl.TcOffset + 0.5)\n"
+               "local mode = Ctrl.TcMode\n"
+               "if mode == 2 then return Text(v) end\n"
+               "local start = 0\n"
+               "if mode == 0 then\n"
+               "  local n = {}\n"
+               "  for d in string.gmatch(v, \"%d+\") do n[#n + 1] = tonumber(d) end\n"
+               "  while #n < 4 do table.insert(n, 1, 0) end\n"
+               "  local k = #n\n"
+               "  start = ((n[k-3] * 60 + n[k-2]) * 60 + n[k-1]) * fps + n[k]\n"
+               "end\n"
+               "local f = math.floor(time + start + Ctrl.TcOffset + 0.5)\n"
                "if f < 0 then f = 0 end\n"
                "local ff = f % fps\n"
                "local s = math.floor(f / fps)\n"
-               "return Text(string.format(\"%02d:%02d:%02d:%02d\", math.floor(s / 3600), math.floor(s / 60) % 60, s % 60, ff))")
+               "return Text(string.format(\"%02d:%02d:%02d:%02d\", math.floor(s / 3600) % 24, math.floor(s / 60) % 60, s % 60, ff))")
     base_bot = tool("BaseBot", "TextPlus", (16, 4), UseFrameFormatSettings=V(1), StyledText=V(""),
                     Font=V("Open Sans"), Style=V("Regular"), Size=V(0.05))
     # Cálculos del grupo REC y batería (ocultos) en BaseBot
@@ -721,7 +729,7 @@ def build():
     for key in ["RecMode", "RecShape", "BlinkRate"]:
         pub_ctrl(key, P_REC)
     publish_color("SolidRec", "TopLeft%s", P_REC, "Color REC", (0.92, 0.16, 0.14), alpha=False)
-    for key in ["HdrTc", "ShowTc", "TcMode", "TcFps", "TcOffset", "TcManual",
+    for key in ["HdrTc", "ShowTc", "TcMode", "TcManual", "TcFps", "TcOffset",
                 "HdrBatt", "ShowBatt", "BattLevel", "BattColorMode", "BattLow", "BattScale"]:
         pub_ctrl(key, P_REC)
 

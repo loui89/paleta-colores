@@ -64,7 +64,7 @@ Arrastra `CineFrame-HUD.drfx` sobre la ventana de Resolve (o haz doble clic) y a
 
 **REC y batería**
 - REC: mostrar, texto, color, punto (menú: *Parpadeando*, *Fijo*, *Sin punto*), forma del punto (menú: *Círculo*, *Cuadrado*) y velocidad de parpadeo.
-- Timecode (menú): *Automático*, que corre con el clip, o *Manual*. Incluye FPS del timecode (menú, de 23.976 a 60) y timecode inicial.
+- Timecode (menú): *Corre desde el timecode inicial* (escribes por ejemplo `01:23:45:10` y avanza con el video), *Corre desde 00:00:00:00* o *Fijo (no corre)*. Incluye FPS del timecode (menú, de 23.976 a 60) y un ajuste fino en frames.
 - Batería (solo ícono): *Nivel (%)* con slider de 0 a 100 que llena el ícono, umbral de batería baja, color de carga (menú: *Automático*, que se pone rojo si está baja, *Color del texto*, *Verde* o *Rojo*) y tamaño del ícono.
 
 **Estilo**
@@ -96,7 +96,7 @@ Si un ajuste te queda bien, guárdalo: clic derecho sobre el efecto en el Inspec
 No es posible ejecutar DaVinci Resolve en el entorno donde se construyó esto. Por eso el repo incluye un **laboratorio de pruebas**:
 
 - `tests/fusion_sim.py`: carga el `.setting` real con **LuaJIT** (el mismo dialecto de Lua que usa Fusion), evalúa todas las expresiones con un entorno que imita el de Fusion (`Nodo.Input`, `Point()`, `Text()`, `iif()`, `time`, `comp`) y ejecuta el grafo de nodos con numpy/PIL para generar imágenes.
-- `tests/run_tests.py`: 41 pruebas automáticas:
+- `tests/run_tests.py`: 49 pruebas automáticas:
   - el archivo parsea y el grafo no tiene ciclos ni nodos huérfanos;
   - las 226 expresiones se evalúan sin error en más de 135 000 combinaciones (7 resoluciones, todos los menús, textos vacíos, unicode, valores extremos de los sliders);
   - el texto no se solapa y queda alineado y centrado en todos los formatos, también cuando Fusion entrega los textos como objetos nativos;

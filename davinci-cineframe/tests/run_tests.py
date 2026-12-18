@@ -144,7 +144,7 @@ def test_expressions_matrix(m: Macro):
     for shape in range(10):
         scenarios.append(dict(frame=(1080, 1920, True), ctrl={"WinShape": shape, "WinW": 0.95}))
         scenarios.append(dict(frame=(1920, 1080, True), ctrl={"WinShape": shape, "WinW": 1.0}))
-    for fit, rec, tcm, bcm, ts in itertools.product(range(3), range(3), range(2), range(4), [0.3, 1, 2.5]):
+    for fit, rec, tcm, bcm, ts in itertools.product(range(3), range(3), range(3), range(4), [0.3, 1, 2.5]):
         scenarios.append(dict(frame=(1920, 1080, True),
                               ctrl={"FitMode": fit, "RecMode": rec, "TcMode": tcm, "BattColorMode": bcm,
                                     "TextScale": ts, "BattLevel": (0, 7, 50, 100)[bcm]}))
@@ -230,10 +230,34 @@ def test_timecode_blink_battery(m: Macro):
     check("timecode: 86400 frames @24 -> 01:00:00:00", m.get("TxtTc", "StyledText") == "01:00:00:00")
     m.set("Ctrl", "TcOffset", 24 * 3600)
     m.set_time(0)
-    check("timecode: offset inicial", m.get("TxtTc", "StyledText") == "01:00:00:00")
+    check("timecode: ajuste fino en frames", m.get("TxtTc", "StyledText") == "01:00:00:00")
+    m.clear()
+    m.set_frame(1920, 1080, True)
+    m.set("Ctrl", "TcManual", "12:34:56:20")
+    seq = []
+    for t in (0, 4, 5, 30):
+        m.set_time(t)
+        seq.append(m.get("TxtTc", "StyledText"))
+    check("timecode: corre desde el timecode escrito (12:34:56:20 @25)",
+          seq == ["12:34:56:20", "12:34:56:24", "12:34:57:00", "12:34:58:00"], str(seq))
+    m.set("Ctrl", "TcManual", "23:59:59:24")
+    m.set_time(1)
+    check("timecode: da la vuelta a las 24 h", m.get("TxtTc", "StyledText") == "00:00:00:00")
+    for raw, want in [("1:02:03:04", "01:02:03:04"), ("02:03:04", "00:02:03:04"), ("10;20;30;05", "10:20:30:05"), ("", "00:00:00:00")]:
+        m.set("Ctrl", "TcManual", raw)
+        m.set_time(0)
+        check("timecode: entiende \"%s\"" % raw, m.get("TxtTc", "StyledText") == want, m.get("TxtTc", "StyledText"))
+    m.set("Ctrl", "TcManual", "12:34:56:20")
     m.set("Ctrl", "TcMode", 1)
-    m.set("Ctrl", "TcManual", "12:34:56:07")
-    check("timecode: modo manual", m.get("TxtTc", "StyledText") == "12:34:56:07")
+    m.set_time(30)
+    check("timecode: modo desde 00:00:00:00", m.get("TxtTc", "StyledText") == "00:00:01:05")
+    m.set("Ctrl", "TcMode", 2)
+    check("timecode: modo fijo no corre", m.get("TxtTc", "StyledText") == "12:34:56:20")
+    m.E.textmode = "cdata"
+    m.set("Ctrl", "TcMode", 0)
+    m.set_time(5)
+    check("timecode: lectura con objetos nativos (cdata)", m.get("TxtTc", "StyledText") == "12:34:57:00")
+    m.E.textmode = "table"
 
     m.clear()
     m.set_frame(1920, 1080, True)
