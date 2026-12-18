@@ -19,7 +19,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 MACRO_NAME = "CineFrameHUD"
 SETTING_FILE = os.path.join(ROOT, "CineFrame HUD.setting")
-DRFX_FILE = os.path.join(ROOT, "CineFrame-HUD.drfx")
 VERSION = "1.0.0"
 
 # Anchos de avance de Open Sans Regular (fuente incluida en Resolve) para los
@@ -625,9 +624,16 @@ def build():
          color_master="TxtLensV", font_master="TxtLensV", rgba=VAL_RGBA)
 
     # Rectángulos pequeños (punto REC + batería): Scale de un sólido
-    def rect(name, pos, src, xs, ys):
+    def rect(name, pos, src, xs, ys, mini=1.0):
+        # mini < 1: la fuente ya es un proxy reducido del sólido, se compensa el factor
+        k = "" if mini == 1.0 else " * %g" % (1.0 / mini)
         tool(name, "Scale", pos, Input=C(src), LockXY=V(0),
-             XSize=E("math.max(%s, 0.0002)" % xs, 0.01), YSize=E("math.max(%s, 0.0002)" % ys, 0.01))
+             XSize=E("math.max(%s, 0.0002)%s" % (xs, k), 0.01), YSize=E("math.max(%s, 0.0002)%s" % (ys, k), 0.01))
+
+    # Proxy de 1/8 del color de la batería: las 5 piezas del ícono se escalan desde aquí
+    # (un sólido se ve igual a cualquier resolución) en vez de leer 5 cuadros completos.
+    MINI = 0.125
+    tool("SolidBattMini", "Scale", (20, 1), Input=C("SolidBatt"), LockXY=V(1), XSize=V(MINI))
 
     rect("RecDotS", (17, 1), "SolidRec", "BaseBot.DotS", "BaseBot.DotS / Calc.FA")
     rect("RecDotClr", (18, 1), "Calc", "BaseBot.DotS", "BaseBot.DotS / Calc.FA")
@@ -636,11 +642,11 @@ def build():
          Width=E("iif(Ctrl.RecShape == 1, 3, 1)", 1.0), Height=E("iif(Ctrl.RecShape == 1, 3, 1)", 1.0))
     tool("RecDot", "Merge", (17, 3), Background=C("RecDotClr"), Foreground=C("RecDotS"),
          EffectMask=C("RecDotEll", "Mask"), PerformDepthMerge=V(0))
-    rect("BattTopS", (20, 3), "SolidBatt", "BaseBot.BW", "BaseBot.BT / Calc.FA")
-    rect("BattBotS", (21, 3), "SolidBatt", "BaseBot.BW", "BaseBot.BT / Calc.FA")
-    rect("BattLeftS", (22, 3), "SolidBatt", "BaseBot.BT", "(BaseBot.BH - 2 * BaseBot.BT) / Calc.FA")
-    rect("BattRightS", (23, 3), "SolidBatt", "BaseBot.BT", "(BaseBot.BH - 2 * BaseBot.BT) / Calc.FA")
-    rect("BattCapS", (24, 3), "SolidBatt", "BaseBot.CW", "BaseBot.BH * 0.42 / Calc.FA")
+    rect("BattTopS", (20, 3), "SolidBattMini", "BaseBot.BW", "BaseBot.BT / Calc.FA", mini=MINI)
+    rect("BattBotS", (21, 3), "SolidBattMini", "BaseBot.BW", "BaseBot.BT / Calc.FA", mini=MINI)
+    rect("BattLeftS", (22, 3), "SolidBattMini", "BaseBot.BT", "(BaseBot.BH - 2 * BaseBot.BT) / Calc.FA", mini=MINI)
+    rect("BattRightS", (23, 3), "SolidBattMini", "BaseBot.BT", "(BaseBot.BH - 2 * BaseBot.BT) / Calc.FA", mini=MINI)
+    rect("BattCapS", (24, 3), "SolidBattMini", "BaseBot.CW", "BaseBot.BH * 0.42 / Calc.FA", mini=MINI)
     rect("BattFillS", (25, 3), "SolidBattFill", "BaseBot.FW", "(BaseBot.BH - 2 * BaseBot.BT - 2 * BaseBot.GI) / Calc.FA")
 
     blink = (":local m = Ctrl.RecMode\n"
@@ -815,17 +821,64 @@ def emit() -> str:
     return "\n".join(out) + "\n"
 
 
-def main():
+# Variantes que se instalan como efectos separados (mismo motor, otros valores por defecto)
+VARIANTS = OrderedDict([
+    ("CineFrame HUD", {}),
+    ("CineFrame HUD Clean", {"ShowTint": 0, "LineT": 0.0014, "BattLevel": 62}),
+    ("CineFrame HUD Vertical", {"WinShape": 1, "WinW": 0.9, "WinY": 0.5, "BgMode": 1,
+                                "TextScale": 1.25, "BattScale": 1.2}),
+    ("CineFrame HUD Minimal", {"ShowTint": 0, "ShowBatt": 0, "ShowEv": 0, "RecMode": 1,
+                               "WinW": 0.86, "WinH": 0.72, "TextScale": 1.15}),
+])
+DRFX_FOLDER = "Edit/Effects/CineFrame HUD/"
+
+
+def apply_overrides(overrides):
+    ctrl = TOOLS["Ctrl"]
+    for key, val in overrides.items():
+        uc = ctrl.user_controls[key]
+        uc["INP_Default"] = val
+        for d in INSTANCE_INPUTS:
+            if d["SourceOp"] == "Ctrl" and d["Source"] == key:
+                d["Default"] = val
+
+
+def build_variant(title, overrides):
+    global MACRO_NAME
+    MACRO_NAME = title.replace(" ", "")
     build()
-    text = emit()
+    apply_overrides(overrides)
+    return emit()
+
+
+LANGS = ("es", "en")
+
+
+def drfx_path(lang):
+    return os.path.join(ROOT, "CineFrame-HUD-%s.drfx" % lang.upper())
+
+
+def main():
+    from i18n import localize
+    texts = OrderedDict((title, build_variant(title, ov)) for title, ov in VARIANTS.items())
     with open(SETTING_FILE, "w", encoding="utf-8") as f:
-        f.write(text)
-    # .drfx = zip con la estructura de Templates (Resolve 18+ lo instala con doble clic)
-    with zipfile.ZipFile(DRFX_FILE, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("Edit/Effects/CineFrame/CineFrame HUD.setting", text)
-    print("OK: %d nodos, %d controles publicados" % (len(TOOLS), len(INSTANCE_INPUTS)))
+        f.write(texts["CineFrame HUD"])
+    for lang in LANGS:
+        preset_dir = os.path.join(ROOT, "presets", lang)
+        os.makedirs(preset_dir, exist_ok=True)
+        # .drfx = zip con la estructura de Templates (Resolve 18+ lo instala con doble clic)
+        with zipfile.ZipFile(drfx_path(lang), "w", zipfile.ZIP_DEFLATED) as z:
+            for title, text in texts.items():
+                text = localize(text, lang)
+                with open(os.path.join(preset_dir, title + ".setting"), "w", encoding="utf-8") as f:
+                    f.write(text)
+                z.writestr(DRFX_FOLDER + title + ".setting", text)
+    build_variant("CineFrame HUD", {})  # deja el grafo principal cargado para las pruebas
+    print("OK: %d nodos, %d controles publicados, %d variantes x %d idiomas"
+          % (len(TOOLS), len(INSTANCE_INPUTS), len(texts), len(LANGS)))
     print(" ->", SETTING_FILE)
-    print(" ->", DRFX_FILE)
+    for lang in LANGS:
+        print(" ->", drfx_path(lang))
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ Un efecto para DaVinci Resolve que pone sobre tu clip un **marco tipo visor de c
 |---|---|
 | ![9:16](previews/03_vertical_9x16_scope.png) | ![1:1](previews/04_cuadrado_minimal.png) |
 
-*(Previews generadas con el simulador de pruebas incluido, sobre una imagen sintética).*
+
 
 ---
 
@@ -38,7 +38,9 @@ Copia `CineFrame HUD.setting` en esta carpeta (créala si no existe):
 > En Mac, la carpeta `Library` está oculta: en Finder usa **Ir → Ir a la carpeta…** y pega la ruta.
 
 ### Opción C: paquete `.drfx` (Resolve 18+)
-Arrastra `CineFrame-HUD.drfx` sobre la ventana de Resolve (o haz doble clic) y acepta la instalación.
+Arrastra `CineFrame-HUD-ES.drfx` (interfaz en español) o `CineFrame-HUD-EN.drfx` (en inglés) sobre la ventana de Resolve, o haz doble clic, y acepta la instalación. Instala solo uno de los dos.
+
+Cada `.drfx` trae 4 variantes: **CineFrame HUD**, **Clean** (sin borde tintado), **Vertical** (ventana 2.39:1 sobre fondo desenfocado, para 9:16) y **Minimal**. Las mismas variantes están sueltas en `presets/es/` y `presets/en/`.
 
 ## Uso
 
@@ -93,17 +95,18 @@ Si un ajuste te queda bien, guárdalo: clic derecho sobre el efecto en el Inspec
 
 ## Pruebas (entorno controlado)
 
-No es posible ejecutar DaVinci Resolve en el entorno donde se construyó esto. Por eso el repo incluye un **laboratorio de pruebas**:
+El repo incluye un **laboratorio de pruebas** que verifica el efecto sin abrir Resolve:
 
 - `tests/fusion_sim.py`: carga el `.setting` real con **LuaJIT** (el mismo dialecto de Lua que usa Fusion), evalúa todas las expresiones con un entorno que imita el de Fusion (`Nodo.Input`, `Point()`, `Text()`, `iif()`, `time`, `comp`) y ejecuta el grafo de nodos con numpy/PIL para generar imágenes.
-- `tests/run_tests.py`: 49 pruebas automáticas:
+- `tests/run_tests.py`: 50 pruebas automáticas:
   - el archivo parsea y el grafo no tiene ciclos ni nodos huérfanos;
   - las 226 expresiones se evalúan sin error en más de 135 000 combinaciones (7 resoluciones, todos los menús, textos vacíos, unicode, valores extremos de los sliders);
   - el texto no se solapa y queda alineado y centrado en todos los formatos, también cuando Fusion entrega los textos como objetos nativos;
   - en el peor caso (Fusion no deja leer los textos), los elementos tampoco se enciman;
   - las proporciones de la ventana salen exactas y el grosor de línea es uniforme;
   - funcionan el timecode, el parpadeo del REC y el color y relleno de la batería;
-  - los modos Rellenar, Ajustar y Original recortan correctamente.
+  - los modos Rellenar, Ajustar y Original recortan correctamente;
+  - las 8 variantes del paquete (4 en español, 4 en inglés) cargan con sus valores y sin textos sin traducir.
 - También hay pruebas de mutación: si se rompe la lógica a propósito, las pruebas fallan.
 
 ```bash
@@ -127,6 +130,21 @@ Si algo falla más allá de eso, abre la página **Fusion** con el clip seleccio
 La macro se genera con `src/build_macro.py`. Edita ahí los valores por defecto, los textos o el layout, y ejecuta:
 
 ```bash
-python3 src/build_macro.py    # escribe "CineFrame HUD.setting" y "CineFrame-HUD.drfx"
+python3 src/build_macro.py    # escribe "CineFrame HUD.setting", presets/ y los .drfx ES/EN
 python3 tests/run_tests.py    # vuelve a probar todo
 ```
+
+Las variantes se definen en `VARIANTS` (al final de `src/build_macro.py`) y los textos en inglés de la interfaz en `src/i18n.py`.
+
+## Paquete de venta
+
+```bash
+pip install playwright   # solo para generar los PDF (usa Chromium)
+python3 src/build_package.py
+```
+
+Genera en `dist/`:
+- `CineFrame-HUD-v1.0.zip`: la descarga del cliente (carpetas *Español* y *English* con el `.drfx`, la instalación manual, la guía PDF, la licencia y los GIFs, más *Previews*).
+- `CineFrame-HUD-Tienda.zip`: textos de la ficha de tienda en ES/EN, portadas y GIFs para publicar.
+
+Los textos de la guía, la licencia y la ficha están en `src/docs_content.py`. Las animaciones, en `src/gif_scenes.py`. La foto de las previews está en `assets/`.

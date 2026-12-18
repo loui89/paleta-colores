@@ -501,6 +501,44 @@ def make_previews(m: Macro):
         print("  preview:", fname)
 
 
+def test_variants():
+    """Cada variante del paquete carga, conserva sus valores por defecto y se ve sin solapes."""
+    sys.path.insert(0, os.path.join(ROOT, "src"))
+    import build_macro as bm
+    bad = []
+    from i18n import EN
+    for lang, title in [(l, t) for l in bm.LANGS for t in bm.VARIANTS]:
+        ov = bm.VARIANTS[title]
+        path = os.path.join(ROOT, "presets", lang, title + ".setting")
+        try:
+            v = Macro(path, title.replace(" ", ""))
+        except Exception as e:  # noqa: BLE001
+            bad.append("%s no carga: %s" % (title, e))
+            continue
+        for key, val in ov.items():
+            if abs(v.get("Ctrl", key) - val) > 1e-9:
+                bad.append("%s.%s=%s" % (title, key, v.get("Ctrl", key)))
+        for (w, h) in [(1920, 1080), (1080, 1920)]:
+            v.clear()
+            v.set_frame(w, h, True)
+            r = Renderer(v, w, h, synthetic_footage(w // 4, h // 4))
+            b = {k: bx for k, bx in text_boxes(r).items()}
+            for (n1, b1), (n2, b2) in itertools.combinations(b.items(), 2):
+                if overlap(b1, b2, 1):
+                    bad.append("%s %dx%d solapan %s/%s" % (title, w, h, n1, n2))
+        Renderer(v, 480, 270, synthetic_footage(480, 270)).render("MrgOut")
+        if lang == "en":
+            src = open(path, encoding="utf-8").read()
+            left = [es for es in EN if '"%s"' % es in src and EN[es] != es]
+            if left:
+                bad.append("%s EN sin traducir: %s" % (title, left[:3]))
+            if any(ord(c) > 127 for c in src.replace("↔", "").replace("·", "")):
+                bad.append("%s EN contiene acentos" % title)
+    check("variantes ES/EN del paquete (%d): cargan, defaults correctos, sin solapes, EN traducido"
+          % (len(bm.VARIANTS) * len(bm.LANGS)),
+          not bad, "; ".join(bad[:6]))
+
+
 def main():
     t0 = time.time()
     print("== Construcción y parseo")
@@ -521,6 +559,8 @@ def main():
     test_render(m)
     print("== Perfil de rendimiento")
     test_performance_profile(m)
+    print("== Variantes")
+    test_variants()
     if "--previews" in sys.argv:
         print("== Previews")
         make_previews(m)

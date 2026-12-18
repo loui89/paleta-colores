@@ -2345,6 +2345,15 @@
 					},
 					ViewInfo = OperatorInfo { Pos = { 1980, 396 } },
 				},
+				SolidBattMini = Scale {
+					CtrlWZoom = false,
+					Inputs = {
+						Input = Input { SourceOp = "SolidBatt", Source = "Output", },
+						LockXY = Input { Value = 1, },
+						XSize = Input { Value = 0.125, },
+					},
+					ViewInfo = OperatorInfo { Pos = { 2200, 66 } },
+				},
 				RecDotS = Scale {
 					CtrlWZoom = false,
 					Inputs = {
@@ -2387,50 +2396,50 @@
 				BattTopS = Scale {
 					CtrlWZoom = false,
 					Inputs = {
-						Input = Input { SourceOp = "SolidBatt", Source = "Output", },
+						Input = Input { SourceOp = "SolidBattMini", Source = "Output", },
 						LockXY = Input { Value = 0, },
-						XSize = Input { Value = 0.01, Expression = "math.max(BaseBot.BW, 0.0002)", },
-						YSize = Input { Value = 0.01, Expression = "math.max(BaseBot.BT / Calc.FA, 0.0002)", },
+						XSize = Input { Value = 0.01, Expression = "math.max(BaseBot.BW, 0.0002) * 8", },
+						YSize = Input { Value = 0.01, Expression = "math.max(BaseBot.BT / Calc.FA, 0.0002) * 8", },
 					},
 					ViewInfo = OperatorInfo { Pos = { 2200, 198 } },
 				},
 				BattBotS = Scale {
 					CtrlWZoom = false,
 					Inputs = {
-						Input = Input { SourceOp = "SolidBatt", Source = "Output", },
+						Input = Input { SourceOp = "SolidBattMini", Source = "Output", },
 						LockXY = Input { Value = 0, },
-						XSize = Input { Value = 0.01, Expression = "math.max(BaseBot.BW, 0.0002)", },
-						YSize = Input { Value = 0.01, Expression = "math.max(BaseBot.BT / Calc.FA, 0.0002)", },
+						XSize = Input { Value = 0.01, Expression = "math.max(BaseBot.BW, 0.0002) * 8", },
+						YSize = Input { Value = 0.01, Expression = "math.max(BaseBot.BT / Calc.FA, 0.0002) * 8", },
 					},
 					ViewInfo = OperatorInfo { Pos = { 2310, 198 } },
 				},
 				BattLeftS = Scale {
 					CtrlWZoom = false,
 					Inputs = {
-						Input = Input { SourceOp = "SolidBatt", Source = "Output", },
+						Input = Input { SourceOp = "SolidBattMini", Source = "Output", },
 						LockXY = Input { Value = 0, },
-						XSize = Input { Value = 0.01, Expression = "math.max(BaseBot.BT, 0.0002)", },
-						YSize = Input { Value = 0.01, Expression = "math.max((BaseBot.BH - 2 * BaseBot.BT) / Calc.FA, 0.0002)", },
+						XSize = Input { Value = 0.01, Expression = "math.max(BaseBot.BT, 0.0002) * 8", },
+						YSize = Input { Value = 0.01, Expression = "math.max((BaseBot.BH - 2 * BaseBot.BT) / Calc.FA, 0.0002) * 8", },
 					},
 					ViewInfo = OperatorInfo { Pos = { 2420, 198 } },
 				},
 				BattRightS = Scale {
 					CtrlWZoom = false,
 					Inputs = {
-						Input = Input { SourceOp = "SolidBatt", Source = "Output", },
+						Input = Input { SourceOp = "SolidBattMini", Source = "Output", },
 						LockXY = Input { Value = 0, },
-						XSize = Input { Value = 0.01, Expression = "math.max(BaseBot.BT, 0.0002)", },
-						YSize = Input { Value = 0.01, Expression = "math.max((BaseBot.BH - 2 * BaseBot.BT) / Calc.FA, 0.0002)", },
+						XSize = Input { Value = 0.01, Expression = "math.max(BaseBot.BT, 0.0002) * 8", },
+						YSize = Input { Value = 0.01, Expression = "math.max((BaseBot.BH - 2 * BaseBot.BT) / Calc.FA, 0.0002) * 8", },
 					},
 					ViewInfo = OperatorInfo { Pos = { 2530, 198 } },
 				},
 				BattCapS = Scale {
 					CtrlWZoom = false,
 					Inputs = {
-						Input = Input { SourceOp = "SolidBatt", Source = "Output", },
+						Input = Input { SourceOp = "SolidBattMini", Source = "Output", },
 						LockXY = Input { Value = 0, },
-						XSize = Input { Value = 0.01, Expression = "math.max(BaseBot.CW, 0.0002)", },
-						YSize = Input { Value = 0.01, Expression = "math.max(BaseBot.BH * 0.42 / Calc.FA, 0.0002)", },
+						XSize = Input { Value = 0.01, Expression = "math.max(BaseBot.CW, 0.0002) * 8", },
+						YSize = Input { Value = 0.01, Expression = "math.max(BaseBot.BH * 0.42 / Calc.FA, 0.0002) * 8", },
 					},
 					ViewInfo = OperatorInfo { Pos = { 2640, 198 } },
 				},
