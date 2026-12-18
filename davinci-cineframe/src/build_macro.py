@@ -246,9 +246,11 @@ def publish_color(source_op, prefix, page, name, rgba, alpha=True):
 LUA_HELPERS = (
     'local A="' + OPEN_SANS_ADV + '"\n'
     "local K=Ctrl.WidthCal\n"
-    "local function S(v) local t=type(v) if t==\"string\" then return v end "
-    "if t==\"userdata\" or t==\"table\" then local r=v.Value if type(r)==\"string\" then return r end end return \"\" end\n"
-    "local function W(v,sz) local s=S(v) local n=0 for i=1,#s do local b=s:byte(i) "
+    "local function S(v) if type(v)==\"string\" then return v end if v==nil then return \"\" end "
+    "local ok,r=pcall(function() return v.Value end) if ok and type(r)==\"string\" then return r end "
+    "ok,r=pcall(function() return v:GetValue() end) if ok and type(r)==\"string\" then return r end "
+    "ok,r=pcall(tostring,v) if ok and type(r)==\"string\" and not r:find(\"0x%x\") then return r end return nil end\n"
+    "local function W(v,sz,fb) local s=S(v) if s==nil then s=fb or \"\" end local n=0 for i=1,#s do local b=s:byte(i) "
     "if b>=32 and b<=126 then n=n+tonumber(A:sub((b-32)*3+1,(b-32)*3+3)) elseif b>=192 then n=n+600 end end "
     "return n/1000*sz*K end\n"
 )
@@ -326,6 +328,7 @@ def build():
     uc_label(ctrl, "HdrRec", "GRABACIÓN", P_REC)
     uc_check(ctrl, "ShowRec", "Mostrar REC", 1, P_REC)
     uc_combo(ctrl, "RecMode", "Punto de grabación", ["Parpadeando", "Fijo", "Sin punto"], 0, P_REC)
+    uc_combo(ctrl, "RecShape", "Forma del punto", ["Círculo", "Cuadrado"], 0, P_REC)
     uc_slider(ctrl, "BlinkRate", "Velocidad de parpadeo (Hz)", 1.0, 0.2, 4.0, P_REC, min_allowed=0.05)
     uc_label(ctrl, "HdrTc", "TIMECODE", P_REC)
     uc_check(ctrl, "ShowTc", "Mostrar timecode", 1, P_REC)
@@ -340,8 +343,7 @@ def build():
     uc_combo(ctrl, "BattColorMode", "Color de la carga",
              ["Automático (rojo si está baja)", "Color del texto", "Verde", "Rojo"], 0, P_REC)
     uc_slider(ctrl, "BattLow", "Umbral de batería baja (%)", 20, 0, 100, P_REC, integer=True, min_allowed=0, max_allowed=100)
-    uc_check(ctrl, "ShowPct", "Mostrar porcentaje", 1, P_REC)
-    uc_slider(ctrl, "BattScale", "Tamaño del ícono", 1.0, 0.3, 3.0, P_REC, min_allowed=0.05)
+    uc_slider(ctrl, "BattScale", "Tamaño del ícono", 1.3, 0.3, 3.0, P_REC, min_allowed=0.05)
 
     # Página Estilo
     uc_label(ctrl, "HdrFont", "TIPOGRAFÍA", P_STY)
@@ -523,27 +525,21 @@ def build():
         """Crea etiqueta+valor alineados a izquierda/centro/derecha de la ventana."""
         L, Vn = "Txt%sL" % prefix, "Txt%sV" % prefix
         ly = "%s + Calc.LYO" % row_y
+        # La etiqueta se ancla por su borde DERECHO y el valor por su borde IZQUIERDO
+        # en el mismo punto de corte (+ separación): aunque la medición del ancho
+        # fallara, nunca se pueden encimar.
+        common = ("local g = Calc.GAP\n"
+                  "local lw = W(%s.StyledText, Calc.LS, %s)\n"
+                  "local vw = W(%s.StyledText, Calc.VS, %s)\n" % (L, lua_str(label), Vn, lua_str(value)))
         if align == "left":
-            lc = "Point(Calc.IL, %s)" % ly
-            vc = mexpr("local l = S(%s.StyledText)\n"
-                       "local g = (#l > 0) and Calc.GAP or 0\n"
-                       "return Point(Calc.IL + W(l, Calc.LS) + g, %s)" % (L, row_y))
-            lh, vh = -1, -1
+            common += "local cut = Calc.IL + lw\n"
         elif align == "center":
-            common = ("local l = S(%s.StyledText)\n"
-                      "local g = (#l > 0) and Calc.GAP or 0\n"
-                      "local lw = W(l, Calc.LS)\n"
-                      "local tot = lw + g + W(%s.StyledText, Calc.VS)\n"
-                      "local x0 = (Calc.WL + Calc.WR) / 2 - tot / 2\n" % (L, Vn))
-            lc = mexpr(common + "return Point(x0, %s)" % ly)
-            vc = mexpr(common + "return Point(x0 + lw + g, %s)" % row_y)
-            lh, vh = -1, -1
+            common += "local cut = (Calc.WL + Calc.WR) / 2 - (lw + g + vw) / 2 + lw\n"
         else:
-            vc = "Point(Calc.IR, %s)" % row_y
-            lc = mexpr("local l = S(%s.StyledText)\n"
-                       "local g = (#l > 0) and Calc.GAP or 0\n"
-                       "return Point(Calc.IR - W(%s.StyledText, Calc.VS) - g, %s)" % (L, Vn, ly))
-            lh, vh = 1, 1
+            common += "local cut = Calc.IR - vw - g\n"
+        lc = mexpr(common + "return Point(cut, %s)" % ly)
+        vc = mexpr(common + "return Point(cut + g, %s)" % row_y)
+        lh, vh = 1, -1
         is_master = prefix == "Lens"
         text(L, (col, 6), label, "Calc.LS", lc, lh,
              color_master=None if is_master else "TxtLensL",
@@ -572,7 +568,10 @@ def build():
                "local fps = fpsT[(Ctrl.TcFps or 2) + 1] or 25\n"
                "if Ctrl.TcMode == 1 then\n"
                "  local v = Ctrl.TcManual\n"
-               "  if type(v) ~= \"string\" then v = v.Value end\n"
+               "  if type(v) ~= \"string\" then\n"
+               "    local ok, r = pcall(function() return v.Value end)\n"
+               "    if ok and type(r) == \"string\" then v = r else v = tostring(v) end\n"
+               "  end\n"
                "  return Text(v or \"\")\n"
                "end\n"
                "local f = math.floor(time + Ctrl.TcOffset + 0.5)\n"
@@ -583,26 +582,24 @@ def build():
     base_bot = tool("BaseBot", "TextPlus", (16, 4), UseFrameFormatSettings=V(1), StyledText=V(""),
                     Font=V("Open Sans"), Style=V("Regular"), Size=V(0.05))
     # Cálculos del grupo REC y batería (ocultos) en BaseBot
-    uc_hidden(base_bot, "DotS", "0.78 * Calc.CapV")
+    uc_hidden(base_bot, "DotS", "0.8 * Calc.CapV")
     uc_hidden(base_bot, "DotOn", "Ctrl.ShowRec * iif(Ctrl.RecMode < 2, 1, 0)")
     uc_hidden(base_bot, "RecL", mexpr(
         "local d = BaseBot.DotS\n"
         "local tot = 0\n"
         "if BaseBot.DotOn > 0 then tot = tot + d + 0.5 * d end\n"
-        "if Ctrl.ShowRec > 0 then tot = tot + W(TxtRec.StyledText, Calc.VS) end\n"
+        "if Ctrl.ShowRec > 0 then tot = tot + W(TxtRec.StyledText, Calc.VS, \"REC\") end\n"
         "if Ctrl.ShowRec > 0 and Ctrl.ShowTc > 0 then tot = tot + 1.6 * Calc.GAP end\n"
-        "if Ctrl.ShowTc > 0 then tot = tot + W(TxtTc.StyledText, Calc.VS) end\n"
+        "if Ctrl.ShowTc > 0 then tot = tot + W(TxtTc.StyledText, Calc.VS, \"00:00:00:00\") end\n"
         "return (Calc.WL + Calc.WR) / 2 - tot / 2"))
     uc_hidden(base_bot, "RecTX", "BaseBot.RecL + iif(BaseBot.DotOn > 0, 1.5 * BaseBot.DotS, 0)")
-    uc_hidden(base_bot, "TcX", mexpr(
-        "if Ctrl.ShowRec > 0 then return BaseBot.RecTX + W(TxtRec.StyledText, Calc.VS) + 1.6 * Calc.GAP end\n"
+    uc_hidden(base_bot, "RecCut", mexpr(
+        "if Ctrl.ShowRec > 0 then return BaseBot.RecTX + W(TxtRec.StyledText, Calc.VS, \"REC\") end\n"
         "return BaseBot.RecTX"))
+    uc_hidden(base_bot, "TcX", "BaseBot.RecCut + iif(Ctrl.ShowRec > 0, 1.6 * Calc.GAP, 0)")
     uc_hidden(base_bot, "MidY", "Calc.Row2Y + Calc.CapV / 2 / Calc.FA")
     uc_hidden(base_bot, "BH", "Calc.CapV * Ctrl.BattScale")
-    uc_hidden(base_bot, "PS", "Calc.VS * 0.95")
-    uc_hidden(base_bot, "BXR", mexpr(
-        "if Ctrl.ShowPct > 0 then return Calc.IR - W(TxtPct.StyledText, BaseBot.PS) - 1.2 * Calc.GAP end\n"
-        "return Calc.IR"))
+    uc_hidden(base_bot, "BXR", "Calc.IR")
     # Geometría del ícono (unidades de ancho): cuerpo bw x bh, trazo bt, tapa cw x ch, hueco gi
     uc_hidden(base_bot, "BW", "BaseBot.BH * 2.3")
     uc_hidden(base_bot, "BT", "math.max(BaseBot.BH * 0.11, 0.0004)")
@@ -612,14 +609,11 @@ def build():
     uc_hidden(base_bot, "FW", "math.max((BaseBot.BW - 2 * BaseBot.BT - 2 * BaseBot.GI) * Ctrl.BattLevel / 100, 0.0002)")
 
     rec_rgba = (0.92, 0.16, 0.14, 1.0)
-    text("TxtRec", (17, 6), "REC", "Calc.VS", "Point(BaseBot.RecTX, Calc.Row2Y)", -1,
+    text("TxtRec", (17, 6), "REC", "Calc.VS", "Point(BaseBot.RecCut, Calc.Row2Y)", 1,
          color_master={"Red": "SolidRec.TopLeftRed", "Green": "SolidRec.TopLeftGreen",
                        "Blue": "SolidRec.TopLeftBlue", "Alpha": "SolidRec.TopLeftAlpha"},
          font_master="TxtLensV", rgba=rec_rgba)
     text("TxtTc", (18, 6), E(tc_expr, "00:00:00:00"), "Calc.VS", "Point(BaseBot.TcX, Calc.Row2Y)", -1,
-         color_master="TxtLensV", font_master="TxtLensV", rgba=VAL_RGBA)
-    text("TxtPct", (19, 6), E("Text(string.format(\"%d%%\", math.floor(Ctrl.BattLevel + 0.5)))", "23%"),
-         "BaseBot.PS", "Point(Calc.IR, Calc.Row2Y)", 1,
          color_master="TxtLensV", font_master="TxtLensV", rgba=VAL_RGBA)
 
     # Rectángulos pequeños (punto REC + batería): Scale de un sólido
@@ -627,7 +621,13 @@ def build():
         tool(name, "Scale", pos, Input=C(src), LockXY=V(0),
              XSize=E("math.max(%s, 0.0002)" % xs, 0.01), YSize=E("math.max(%s, 0.0002)" % ys, 0.01))
 
-    rect("RecDotS", (17, 3), "SolidRec", "BaseBot.DotS", "BaseBot.DotS / Calc.FA")
+    rect("RecDotS", (17, 1), "SolidRec", "BaseBot.DotS", "BaseBot.DotS / Calc.FA")
+    rect("RecDotClr", (18, 1), "Calc", "BaseBot.DotS", "BaseBot.DotS / Calc.FA")
+    # La máscara se evalúa a la resolución del cuadrado (1:1), así que Width = Height = 1 es un círculo
+    tool("RecDotEll", "EllipseMask", (18, 2), Center=V((0.5, 0.5)),
+         Width=E("iif(Ctrl.RecShape == 1, 3, 1)", 1.0), Height=E("iif(Ctrl.RecShape == 1, 3, 1)", 1.0))
+    tool("RecDot", "Merge", (17, 3), Background=C("RecDotClr"), Foreground=C("RecDotS"),
+         EffectMask=C("RecDotEll", "Mask"), PerformDepthMerge=V(0))
     rect("BattTopS", (20, 3), "SolidBatt", "BaseBot.BW", "BaseBot.BT / Calc.FA")
     rect("BattBotS", (21, 3), "SolidBatt", "BaseBot.BW", "BaseBot.BT / Calc.FA")
     rect("BattLeftS", (22, 3), "SolidBatt", "BaseBot.BT", "(BaseBot.BH - 2 * BaseBot.BT) / Calc.FA")
@@ -643,7 +643,7 @@ def build():
              "local p = time / fps * Ctrl.BlinkRate\n"
              "if p - math.floor(p) < 0.5 then return 1 end\n"
              "return 0")
-    bot_items.append(("RecDotS", blink, "Point(BaseBot.RecL + BaseBot.DotS / 2, BaseBot.MidY)"))
+    bot_items.append(("RecDot", blink, "Point(BaseBot.RecL + BaseBot.DotS / 2, BaseBot.MidY)"))
     bot_items.append(("TxtRec", "Ctrl.ShowRec"))
     bot_items.append(("TxtTc", "Ctrl.ShowTc"))
     half_h = "(BaseBot.BH / 2 - BaseBot.BT / 2) / Calc.FA"
@@ -654,7 +654,6 @@ def build():
     bot_items.append(("BattCapS", "Ctrl.ShowBatt", "Point(BaseBot.BXL + BaseBot.BW + BaseBot.CW / 2, BaseBot.MidY)"))
     bot_items.append(("BattFillS", "Ctrl.ShowBatt * iif(Ctrl.BattLevel > 0, 1, 0)",
                       "Point(BaseBot.BXL + BaseBot.BT + BaseBot.GI + BaseBot.FW / 2, BaseBot.MidY)"))
-    bot_items.append(("TxtPct", "Ctrl.ShowBatt * Ctrl.ShowPct"))
 
     # Cadenas de Merge con DoD pequeño: cada fila se compone sobre un Text+ vacío
     tool("BaseTop", "TextPlus", (2, 4), UseFrameFormatSettings=V(1), StyledText=V(""),
@@ -719,11 +718,11 @@ def build():
     for key in ["HdrRec", "ShowRec"]:
         pub_ctrl(key, P_REC)
     publish("TxtRec", "StyledText", P_REC, name="Texto REC")
-    for key in ["RecMode", "BlinkRate"]:
+    for key in ["RecMode", "RecShape", "BlinkRate"]:
         pub_ctrl(key, P_REC)
     publish_color("SolidRec", "TopLeft%s", P_REC, "Color REC", (0.92, 0.16, 0.14), alpha=False)
     for key in ["HdrTc", "ShowTc", "TcMode", "TcFps", "TcOffset", "TcManual",
-                "HdrBatt", "ShowBatt", "BattLevel", "BattColorMode", "BattLow", "ShowPct", "BattScale"]:
+                "HdrBatt", "ShowBatt", "BattLevel", "BattColorMode", "BattLow", "BattScale"]:
         pub_ctrl(key, P_REC)
 
     pub_ctrl("HdrFont", P_STY)

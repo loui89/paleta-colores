@@ -43,6 +43,19 @@ E.time = 0
 E.comp = nil
 E.errors = {}
 E.textstrings = false   -- si true, las entradas de texto devuelven string plano en vez de objeto Text
+-- Cómo se entregan los objetos Text al leer una entrada de texto desde una expresión:
+--   "table"  : tabla Lua con .Value
+--   "cdata"  : objeto FFI de LuaJIT con .Value (type(v) == "cdata", como objetos nativos)
+--   "opaque" : objeto del que NO se puede leer el texto (peor caso: la medición falla)
+E.textmode = "table"
+local ffi = require("ffi")
+ffi.cdef("typedef struct { int id; } FuTextSim;")
+local cstore, cid = {}, 0
+local CText = ffi.metatype("FuTextSim", {__index = function(c, k)
+  if k == "Value" then return cstore[c.id] end
+  error("no field " .. tostring(k))
+end})
+local OpaqueMT = {__index = function() error("opaque") end, __tostring = function() return "Text: 0x7f00dead" end}
 
 local TextMT = {}
 TextMT.__index = TextMT
@@ -90,16 +103,22 @@ local function compile(expr, label)
   return fn
 end
 
+local function as_mode(v)
+  local s = v
+  if type(v) == "table" and rawget(v, "__text") then
+    if E.textstrings then return v end
+    s = rawget(v, "Value")
+  end
+  if type(s) ~= "string" then return v end
+  if E.textstrings then return s end
+  if E.textmode == "cdata" then cid = cid + 1 cstore[cid] = s return CText(cid) end
+  if E.textmode == "opaque" then return setmetatable({__opaque = s}, OpaqueMT) end
+  return Text(s)
+end
 local function wrap(tname, key, v)
   if v == nil then return nil end
-  if is_text(tname, key) then
-    if type(v) == "string" then
-      if E.textstrings then return v end
-      return Text(v)
-    end
-    return v
-  end
-  if type(v) == "table" and not v.__point and not v.__text and #v == 2 then return Point(v[1], v[2]) end
+  if is_text(tname, key) then return as_mode(v) end
+  if type(v) == "table" and not rawget(v, "__point") and not rawget(v, "__text") and rawget(v, 1) and rawget(v, 2) then return Point(v[1], v[2]) end
   return v
 end
 
@@ -134,8 +153,10 @@ end
 function E.reset() cache = {} end
 function E.get(tname, key)
   local v = getv(tname, key)
-  if type(v) == "table" and v.__point then return {kind = "point", x = v.X, y = v.Y} end
-  if type(v) == "table" and v.__text then return {kind = "text", s = v.Value} end
+  if type(v) == "cdata" then v = Text(v.Value) end
+  if type(v) == "table" and rawget(v, "__opaque") then v = Text(rawget(v, "__opaque")) end
+  if type(v) == "table" and rawget(v, "__point") then return {kind = "point", x = v.X, y = v.Y} end
+  if type(v) == "table" and rawget(v, "__text") then return {kind = "text", s = v.Value} end
   if type(v) == "string" then return {kind = "string", s = v} end
   if type(v) == "number" or type(v) == "boolean" then return {kind = "number", n = tonumber(v) or (v and 1 or 0)} end
   if v == nil then return {kind = "nil"} end
@@ -367,10 +388,34 @@ class Renderer:
             out[..., c] = np.asarray(im)
         return out
 
+    def mask_for(self, tool, key, w, h):
+        inp = self.m.tools[tool]["inputs"].get(key)
+        if not (isinstance(inp, dict) and "SourceOp" in inp):
+            return None
+        src = inp["SourceOp"]
+        if self.m.tools[src]["kind"] == "EllipseMask":
+            return self.ellipse(src, w, h)
+        return self.render(src)
+
+    def ellipse(self, name, w, h):
+        """Máscara elíptica a la resolución de la imagen a la que se aplica (tamaños relativos al ancho)."""
+        cx, cy = self.pt(name, "Center")
+        mw = self.num(name, "Width", 0.5) * w
+        mh = self.num(name, "Height", 0.5) * w
+        ss = 4
+        yy, xx = np.mgrid[0:h * ss, 0:w * ss].astype(np.float32)
+        xx = (xx + 0.5) / ss
+        yy = (yy + 0.5) / ss
+        inside = (((xx - cx * w) / (mw / 2)) ** 2 + ((yy - (1 - cy) * h) / (mh / 2)) ** 2) <= 1.0
+        a = inside.reshape(h, ss, w, ss).mean(axis=(1, 3)).astype(np.float32)
+        out = np.zeros((h, w, 4), np.float32)
+        out[..., 3] = a
+        return out
+
     def r_Merge(self, name):
         bg = self.conn(name, "Background")
         fg = self.conn(name, "Foreground")
-        mask = self.conn(name, "EffectMask")
+        mask = self.mask_for(name, "EffectMask", bg.shape[1], bg.shape[0])
         if fg is None:
             return bg
         H, W = bg.shape[:2]

@@ -37,6 +37,7 @@ KNOWN_INPUTS = {
     "TextPlus": {"UseFrameFormatSettings", "StyledText", "Font", "Style", "Size", "Center",
                  "HorizontalLeftCenterRight", "VerticalTopCenterBottom", "Red1", "Green1", "Blue1", "Alpha1"},
     "PipeRouter": {"Input"},
+    "EllipseMask": {"Center", "Width", "Height"},
 }
 IMAGE_INPUTS = {"Background", "Foreground", "EffectMask", "Input"}
 TEXT_INPUTS = {"StyledText", "Font", "Style"}
@@ -156,8 +157,10 @@ def test_expressions_matrix(m: Macro):
     scenarios.append(dict(frame=(1920, 1080, True), ctrl={"TcFps": 8, "TcOffset": 10 ** 6}, time=10 ** 5))
 
     errors, type_errors, nonfinite = [], [], []
-    for textstrings in (False, True):
+    modes = [("table", False), ("cdata", False), ("opaque", False), ("table", True)]
+    for textmode, textstrings in modes:
         m.E.textstrings = textstrings
+        m.E.textmode = textmode
         for sc in scenarios:
             m.clear()
             w, h, comp_ok = sc["frame"]
@@ -182,7 +185,8 @@ def test_expressions_matrix(m: Macro):
                 if any(not math.isfinite(x) for x in vals):
                     nonfinite.append("%s.%s" % (name, key))
     m.E.textstrings = False
-    n = len(scenarios) * 2 * len(exprs)
+    m.E.textmode = "table"
+    n = len(scenarios) * len(modes) * len(exprs)
     check("expresiones: %d evaluaciones sin errores" % n, not errors, "; ".join(sorted(set(errors))[:4]))
     check("expresiones: tipos correctos (Point/Text/número)", not type_errors, "; ".join(sorted(set(type_errors))[:4]))
     check("expresiones: valores finitos", not nonfinite, "; ".join(sorted(set(nonfinite))[:4]))
@@ -236,20 +240,19 @@ def test_timecode_blink_battery(m: Macro):
     seq = []
     for f in range(0, 50):
         m.set_time(f)
-        seq.append(int(m.get(merge_for(m, "RecDotS"), "Blend")))
+        seq.append(int(m.get(merge_for(m, "RecDot"), "Blend")))
     check("REC: parpadeo 1 Hz @25 fps (on 13 frames / off 12)", seq[:25].count(1) in (12, 13) and seq[0] == 1
           and seq[13] == 0 and seq[25] == 1, str(seq))
     m.set("Ctrl", "RecMode", 1)
-    check("REC: punto fijo", m.get(merge_for(m, "RecDotS"), "Blend") == 1)
+    check("REC: punto fijo", m.get(merge_for(m, "RecDot"), "Blend") == 1)
     m.set("Ctrl", "RecMode", 2)
-    check("REC: sin punto", m.get(merge_for(m, "RecDotS"), "Blend") == 0)
+    check("REC: sin punto", m.get(merge_for(m, "RecDot"), "Blend") == 0)
 
     m.clear()
     m.set_frame(1920, 1080, True)
     full = (m.get("BaseBot", "BW") - 2 * m.get("BaseBot", "BT") - 2 * m.get("BaseBot", "GI"))
     m.set("Ctrl", "BattLevel", 50)
     check("batería: relleno proporcional al nivel", abs(m.get("BaseBot", "FW") - full / 2) < 1e-9)
-    check("batería: porcentaje en texto", m.get("TxtPct", "StyledText") == "50%")
     check("batería: color normal sobre el umbral", m.get("SolidBattFill", "TopLeftRed") > 0.9
           and m.get("SolidBattFill", "TopLeftGreen") > 0.9)
     m.set("Ctrl", "BattLevel", 15)
@@ -277,6 +280,16 @@ def text_boxes(r: Renderer):
         x0, y0, x1, y1 = boxes[name]
         px, py = cx * r.W, (1 - cy) * r.H
         boxes[name] = (x0 + px, y0 + py, x1 + px, y1 + py)
+    # punto REC e ícono de batería (rectángulos generados con Scale)
+    W, H, FA = r.W, r.H, m.get("Calc", "FA")
+    d, cy = m.get("BaseBot", "DotS"), m.get("BaseBot", "MidY")
+    if m.get("BaseBot", "DotOn") > 0:
+        x0 = m.get("BaseBot", "RecL") * W
+        boxes["RecDot"] = (x0, (1 - cy) * H - d * W / 2, x0 + d * W, (1 - cy) * H + d * W / 2)
+    if m.get("Ctrl", "ShowBatt") > 0:
+        bxl, bh = m.get("BaseBot", "BXL"), m.get("BaseBot", "BH")
+        bxr = bxl + m.get("BaseBot", "BW") + m.get("BaseBot", "CW")
+        boxes["Battery"] = (bxl * W, (1 - cy) * H - bh * W / 2, bxr * W, (1 - cy) * H + bh * W / 2)
     return boxes
 
 
@@ -284,7 +297,11 @@ def overlap(a, b, pad=0.0):
     return not (a[2] + pad <= b[0] or b[2] + pad <= a[0] or a[3] + pad <= b[1] or b[3] + pad <= a[1])
 
 
-def test_layout(m: Macro):
+def test_layout(m: Macro, mode="table"):
+    """mode: cómo entrega Fusion los textos (ver fusion_sim). En "opaque" la medición de ancho
+    falla a propósito: solo se exige que nada se encime."""
+    m.E.textmode = mode
+    strict = mode != "opaque"
     bad = []
     for (w, h) in FORMATS:
         for ts, shape in [(1.0, 0), (0.6, 1), (1.6, 0), (1.0, 4)]:
@@ -304,10 +321,17 @@ def test_layout(m: Macro):
                 real_gap = V[0] - L[2]
                 if real_gap < gap_px * 0.4:  # bbox de tinta < avance: tolerancia
                     bad.append("%dx%d ts%.1f %s gap %.1fpx" % (w, h, ts, p, real_gap))
+            for a, c in [("RecDot", "TxtRec"), ("TxtRec", "TxtTc")]:
+                if b[c][0] - b[a][2] < gap_px * 0.4:
+                    bad.append("%dx%d ts%.1f %s/%s encimados" % (w, h, ts, a, c))
+            if not strict:
+                continue
             items = list(b.items())
             for (n1, b1), (n2, b2) in itertools.combinations(items, 2):
                 if overlap(b1, b2, 1):
                     bad.append("%dx%d ts%.1f solapan %s/%s" % (w, h, ts, n1, n2))
+            if b["Battery"][2] > wr + 1:
+                bad.append("%dx%d batería se sale del marco" % (w, h))
             for n in ["TxtLensL", "TxtShutV", "TxtIsoV"]:
                 if b[n][3] > wt - 1:
                     bad.append("%dx%d %s toca la ventana" % (w, h, n))
@@ -325,8 +349,11 @@ def test_layout(m: Macro):
             # líneas base iguales en cada par
             if abs(b["TxtLensL"][3] - b["TxtLensV"][3]) > 1.5:
                 bad.append("%dx%d línea base LENS" % (w, h))
-    check("layout: sin solapes, alineado y centrado en %d formatos x 4 estilos" % len(FORMATS), not bad,
-          "; ".join(bad[:6]))
+    m.E.textmode = "table"
+    label = {"table": "", "cdata": " (textos como objetos nativos cdata)",
+             "opaque": " (peor caso: textos ilegibles, sin encimarse)"}[mode]
+    check("layout%s: sin solapes, alineado y centrado en %d formatos x 4 estilos" % (label, len(FORMATS)),
+          not bad, "; ".join(bad[:6]))
 
 
 def window_pixels(img, color):
@@ -464,6 +491,8 @@ def main():
     test_timecode_blink_battery(m)
     print("== Layout de texto")
     test_layout(m)
+    test_layout(m, "cdata")
+    test_layout(m, "opaque")
     print("== Render del grafo")
     test_render(m)
     print("== Perfil de rendimiento")
